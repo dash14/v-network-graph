@@ -30,7 +30,8 @@ describe("outlineOf", () => {
       center: new Vector2D(1, 2),
       halfWidth: 20,
       halfHeight: 20,
-      cornerRadius: 20,
+      cornerRadiusX: 20,
+      cornerRadiusY: 20,
     })
   })
 
@@ -39,16 +40,22 @@ describe("outlineOf", () => {
       center: new Vector2D(0, 0),
       halfWidth: 60,
       halfHeight: 20,
-      cornerRadius: 6,
+      cornerRadiusX: 6,
+      cornerRadiusY: 6,
     })
   })
 
   it.each([
-    [30, 10],
-    [-1, 0],
-  ])("should keep a corner radius of %s within the rectangle", (borderRadius, expected) => {
-    expect(outlineOf(rect(60, 20, borderRadius), origin, 1).cornerRadius).toBe(expected)
-  })
+    [16, 16, 10],
+    [40, 30, 10],
+    [-1, 0, 0],
+  ])(
+    "should clamp a corner radius of %s to each half of the rectangle, as SVG does",
+    (borderRadius, x, y) => {
+      const outline = outlineOf(rect(60, 20, borderRadius), origin, 1)
+      expect([outline.cornerRadiusX, outline.cornerRadiusY]).toEqual([x, y])
+    }
+  )
 })
 
 describe("distanceOutside", () => {
@@ -163,5 +170,56 @@ describe("crossingsOfCircle", () => {
   it("should find nothing for a circle clear of the outline", () => {
     const outline = outlineOf(rect(60, 20, 5), origin, 1)
     expect(cross(outline, 100, 0, 10)).toEqual([])
+  })
+})
+
+describe("an outline with elliptical corners", () => {
+  // The corner on the bottom right is an ellipse around 14, 0 with the radii 16 and 10.
+  const outline = outlineOf(rect(60, 20, 16), origin, 1)
+  const onCorner = (t: number) => ({ x: 14 + 16 * Math.cos(t), y: 10 * Math.sin(t) })
+
+  it.each([0.3, 0.8, 1.2])("should put the point at %s along a corner on the outline", t => {
+    expect(distanceOutside(outline, onCorner(t))).toBeCloseTo(0)
+  })
+
+  it("should tell the inside of a corner from the outside", () => {
+    expect(distanceOutside(outline, { x: 26, y: 6 })).toBeLessThan(0)
+    expect(distanceOutside(outline, { x: 28, y: 8 })).toBeGreaterThan(0)
+  })
+
+  it("should point out of a corner across the ellipse", () => {
+    const t = 0.8
+    const n = outwardNormal(outline, onCorner(t))
+    // perpendicular to the tangent of the ellipse
+    expect(n.x * -16 * Math.sin(t) + n.y * 10 * Math.cos(t)).toBeCloseTo(0)
+    expect(n.length()).toBeCloseTo(1)
+    expect(n.x).toBeGreaterThan(0)
+    expect(n.y).toBeGreaterThan(0)
+  })
+
+  it("should reach a corner diagonally", () => {
+    const n = { x: Math.SQRT1_2, y: Math.SQRT1_2 }
+    const farthest = Math.max(
+      ...[...Array(1001)].map((_, i) => {
+        const p = onCorner(((Math.PI / 2) * i) / 1000)
+        return p.x * n.x + p.y * n.y
+      })
+    )
+    expect(reachOf(outline, n)).toBeCloseTo(farthest, 4)
+  })
+
+  it("should cross a corner on the ellipse", () => {
+    const crossings = sorted(crossingsOfCircle(outline, new Vector2D(30, 10), 6))
+    expect(crossings).toHaveLength(2)
+    for (const [x, y] of crossings) {
+      expect(distanceOutside(outline, { x, y })).toBeCloseTo(0)
+      expect(Math.hypot(x - 30, y - 10)).toBeCloseTo(6)
+    }
+  })
+
+  it("should find the crossing at the start of a step along a corner", () => {
+    // It crosses the corner at its right end, where the search along it starts.
+    const crossings = sorted(crossingsOfCircle(outline, new Vector2D(36, 0), 6))
+    expect(crossings).toContainEqual([30, 0])
   })
 })

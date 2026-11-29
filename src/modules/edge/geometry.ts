@@ -494,6 +494,8 @@ function calculateArcGeometry(
   ]
 }
 
+const TURN = 2 * Math.PI
+
 /**
  * Find where a loop leaves its node and where it comes back, the nearest crossings on either side
  * of the point of the loop farthest from the node.
@@ -509,6 +511,8 @@ function loopEndsOnOutline(
   outline: NodeOutline.NodeOutline
 ): [Vector2D, Vector2D] | undefined {
   const away = center.clone().subtract(outline.center)
+  // A loop around the center of the node has no side away from it.
+  if (away.x === 0 && away.y === 0) return undefined
   const apex = away.clone().normalize().multiplyScalar(radius).add(center)
   if (NodeOutline.distanceOutside(outline, apex) <= 0) return undefined
   const apexAngle = away.angle()
@@ -523,8 +527,6 @@ function loopEndsOnOutline(
   }
   return before && after ? [before[1], after[1]] : undefined
 }
-
-const TURN = 2 * Math.PI
 
 /**
  * Move an end of a loop back from the node by its margin, the marker there included. The marker
@@ -555,11 +557,14 @@ function shortenLoopEnd(
   const endBefore = (tip: Vector2D) =>
     tip.clone().subtract(center).normalize().multiplyScalar(radius).rotate(ahead).add(center)
   // The tip where the marker goes into the node, not where it comes out after passing through.
-  // The node is convex, so the marker is clear of it up to there.
+  // The node is convex, so the marker is clear of it up to that tip.
+  // A marker only grazing the outline, as along a side the loop touches, does not count.
   const tip = tips
     .sort((a, b) => a.distance(end) - b.distance(end))
     .find(
-      tip => tip.clone().subtract(endBefore(tip)).dot(NodeOutline.outwardNormal(outline, tip)) <= 0
+      tip =>
+        tip.clone().subtract(endBefore(tip)).dot(NodeOutline.outwardNormal(outline, tip)) <
+        -1e-9 * length
     )
   if (tip) return endBefore(tip)
 
@@ -567,15 +572,15 @@ function shortenLoopEnd(
   const toNode = outline.center.clone().subtract(center)
   const distance = toNode.length()
   toNode.normalize()
-  // How far the node reaches past the tangent at the angle from the node, turned the way the end
-  // moves away from it, negative once clear.
+  // How far the node reaches past the tangent at an angle from the direction of the node, negative
+  // once clear.
   const overlap = (angle: number) => {
     const n = toNode.clone().rotate(angle * turn)
     return distance * Math.cos(angle) + NodeOutline.reachOf(outline, n) - radius
   }
   const toEnd = V2D.subtract(end, center)
   const start = Math.atan2(toNode.cross(toEnd), toNode.dot(toEnd)) * turn
-  // The first angle where it is clear, with the overlap falling as the end moves away from the node.
+  // Step to the first angle where it is clear, then narrow it down.
   let lo = start
   let hi = Math.PI
   const steps = 32
