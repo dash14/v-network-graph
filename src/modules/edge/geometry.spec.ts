@@ -612,11 +612,32 @@ describe("calculateEdgeGeometry", () => {
         expect(closest).toBeCloseTo(0, 2)
       })
 
+      it("should put markers into a side the loop only touches, not along it", () => {
+        // Upward, touching the top side at 0, -10.
+        const touching = { ...selfLoop, angle: 0, offset: 10 }
+        const g = calculateEdgeGeometry(rectInput({ selfLoop: touching, line: lineOf(8, 0) }))
+        for (const end of ["p1", "p2"] as const) {
+          const tip = markerAt(g, end, 8)(1)
+          expect(tip.y).toBeCloseTo(-10)
+          expect(Math.abs(tip.x)).toBeCloseTo(8)
+        }
+        expect(g.position.p1.x).toBeCloseTo(-g.position.p2.x)
+        expect(g.position.p1.y).toBeLessThan(-10)
+      })
+
       it("should draw a loop inside the node as one clear of it, even with a marker", () => {
         // To the right, reaching x 24 inside the node.
         const inside = { ...selfLoop, angle: 90, offset: 0 }
         const g = calculateEdgeGeometry(rectInput({ selfLoop: inside, line: lineOf(5, 0) }))
         const plain = calculateEdgeGeometry(rectInput({ selfLoop: inside }))
+
+        expect(g.position).toEqual(plain.position)
+      })
+
+      it("should draw a loop around the center of the node as one clear of it", () => {
+        const around = { ...selfLoop, radius: 20, offset: -20 }
+        const g = calculateEdgeGeometry(rectInput({ selfLoop: around, line: lineOf(5, 0) }))
+        const plain = calculateEdgeGeometry(rectInput({ selfLoop: around }))
 
         expect(g.position).toEqual(plain.position)
       })
@@ -639,6 +660,24 @@ describe("calculateEdgeGeometry", () => {
         for (const p of [g.position.p1, g.position.p2]) {
           expect(p.x).toBeLessThan(-4)
           expect(p.y).toBeLessThan(-4)
+        }
+      })
+
+      it("should put the tips of markers on an elliptical corner of the node", () => {
+        // SVG clamps the radii to 30 and 10.
+        const rounded = { ...rect, borderRadius: 40 }
+        const g = calculateEdgeGeometry(
+          rectInput({
+            sourceShape: rounded as ShapeStyle,
+            selfLoop: { ...selfLoop, angle: 300, offset: 0 },
+            line: lineOf(5, 0),
+          })
+        )
+        for (const end of ["p1", "p2"] as const) {
+          const tip = markerAt(g, end, 5)(1)
+          expect(outside(rounded, tip)).toBeCloseTo(0)
+          // On the ellipse around the center, which makes the whole node.
+          expect((tip.x / 30) ** 2 + (tip.y / 10) ** 2).toBeCloseTo(1)
         }
       })
 
