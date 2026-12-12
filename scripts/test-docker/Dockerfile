@@ -2,7 +2,7 @@
 # same text metrics on every host. Pinned by digest, as a tag can be pushed
 # again with other contents; its browsers are built for one version of
 # playwright, which scripts/test-docker.sh checks.
-FROM mcr.microsoft.com/playwright:v1.64.1-noble@sha256:47b510dd9230bf0b9bfc9b20102241e577ea7a99334ab4c3ca19f19770e9b8ea
+FROM mcr.microsoft.com/playwright:v1.66.0-noble@sha256:34fd38488e4367bb217f88795119f8f07eb2822ee8684d7f24d3430945319bbe
 
 # pnpm, installed from package-lock.json.
 WORKDIR /opt/pnpm
