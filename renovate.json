@@ -36,20 +36,14 @@
       "allowedVersions": "!/^2\\.2\\.2$/"
     },
     {
-      "description": "The image's browsers are built for one version of playwright, which is pinned for it.",
+      "description": "The image's browsers are built for one version of playwright, and Microsoft's registry gives no release timestamps, so Renovate would move the image before minimumReleaseAge lets the package follow. Both are updated together by hand once the package is old enough.",
       "matchPackageNames": ["playwright", "mcr.microsoft.com/playwright"],
-      "groupName": "playwright"
+      "enabled": false
     },
     {
       "description": "The pnpm that the image of the font-dependent tests installs, with the one that devEngines names.",
       "matchPackageNames": ["pnpm"],
       "groupName": "pnpm"
-    },
-    {
-      "description": "Microsoft's registry gives no release timestamps, which minimumReleaseAge would wait for forever. scripts/test-docker.sh fails the image's update until the package, which waits for it, joins.",
-      "matchDatasources": ["docker"],
-      "matchPackageNames": ["mcr.microsoft.com/playwright"],
-      "minimumReleaseAgeBehaviour": "timestamp-optional"
     }
   ]
 }

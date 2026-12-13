@@ -7,9 +7,8 @@ cd "$(dirname "$0")/.."
 
 dockerfile=scripts/test-docker/Dockerfile
 
-# The image's browsers are built for one version of playwright. Renovate
-# updates the image without waiting for minimumReleaseAge, so it waits here
-# for the package.
+# The image's browsers are built for one version of playwright. Both are
+# updated by hand, so this catches one that moved without the other.
 version=$(sed -n 's/^  playwright@\([0-9.]*\):$/\1/p' pnpm-lock.yaml | head -n 1)
 if ! grep -q "^FROM mcr\.microsoft\.com/playwright:v$version-noble@" "$dockerfile"; then
   echo "$dockerfile is not for playwright ${version:-?} in pnpm-lock.yaml" >&2
