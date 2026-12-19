@@ -10,3 +10,9 @@ allowBuilds:
   "@parcel/watcher": false
   esbuild: false
   lefthook: false
+
+# js-beautify, through @vue/test-utils, asks for glob 13 and editorconfig 3,
+# which have known vulnerabilities. Only its CLI uses them.
+overrides:
+  js-beautify>glob: ^14.0.6
+  js-beautify>editorconfig: ^4.0.3

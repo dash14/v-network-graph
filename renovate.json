@@ -41,6 +41,12 @@
       "enabled": false
     },
     {
+      "description": "An override in pnpm-workspace.yaml lifts a dependency of a dependency to a release without known vulnerabilities. Moving it to a new major is a decision of its own, as the dependency that asks for it was not built against that major.",
+      "matchDepTypes": ["pnpm-workspace.overrides"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "The pnpm that the image of the font-dependent tests installs, with the one that devEngines names.",
       "matchPackageNames": ["pnpm"],
       "groupName": "pnpm"
