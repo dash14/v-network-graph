@@ -22,7 +22,7 @@
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "26.13.1",
+      "version": "26.14.0",
       "onFail": "download"
     },
     "packageManager": {
@@ -55,7 +55,7 @@
   "devDependencies": {
     "@types/d3-force": "^3.0.10",
     "@types/lodash-es": "^4.17.12",
-    "@types/node": "^24.19.1",
+    "@types/node": "^26.0.0",
     "@typescript-eslint/parser": "^8.71.0",
     "@vitejs/plugin-vue": "^6.0.9",
     "@vitest/browser-playwright": "^5.0.3",
