@@ -311,8 +311,8 @@ describe("properties", () => {
   )
   const length = (line: LinePosition) => distance(line.p1, line.p2)
 
-  it("shortens a line by both margins when they fit in it", () => {
-    fc.assert(
+  it("shortens a line by both margins when they fit in it", async () => {
+    await fc.assert(
       fc.property(
         linePosition,
         fc.integer({ min: 0, max: 100 }),
@@ -328,8 +328,8 @@ describe("properties", () => {
     )
   })
 
-  it("collapses a line to a short forward segment when the margins exceed its length", () => {
-    fc.assert(
+  it("collapses a line to a short forward segment when the margins exceed its length", async () => {
+    await fc.assert(
       fc.property(
         linePosition,
         fc.double({ min: 0, max: 1, noNaN: true }),

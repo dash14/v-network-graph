@@ -607,8 +607,8 @@ describe("properties", () => {
   const coordinate = fc.double({ min: -1e7, max: 1e7, noNaN: true })
   const position = fc.record({ x: coordinate, y: coordinate })
 
-  it("treats a point on a circle as inside it, however slightly the arc bends", () => {
-    fc.assert(
+  it("treats a point on a circle as inside it, however slightly the arc bends", async () => {
+    await fc.assert(
       fc.property(
         position,
         position,

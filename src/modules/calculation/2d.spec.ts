@@ -577,11 +577,11 @@ describe("properties", () => {
     return Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - radius
   }
 
-  it("puts both ends of an edge between rect nodes on their outlines", () => {
+  it("puts both ends of an edge between rect nodes on their outlines", async () => {
     // About half of the offsets are short, so that the center of one node often lies in the other.
     const near = fc.double({ min: -20, max: 20, noNaN: true })
     const offset = fc.oneof(position, fc.record({ x: near, y: near }))
-    fc.assert(
+    await fc.assert(
       fc.property(
         position,
         offset,
@@ -609,8 +609,8 @@ describe("properties", () => {
     )
   })
 
-  it("places the edge label area along the edge with its top facing up", () => {
-    fc.assert(
+  it("places the edge label area along the edge with its top facing up", async () => {
+    await fc.assert(
       fc.property(
         position,
         position,
@@ -660,8 +660,8 @@ describe("properties", () => {
     )
   })
 
-  it("keeps the distance from the center when moving on the circumference", () => {
-    fc.assert(
+  it("keeps the distance from the center when moving on the circumference", async () => {
+    await fc.assert(
       fc.property(
         position,
         position,
@@ -675,8 +675,8 @@ describe("properties", () => {
     )
   })
 
-  it("finds a circle that passes through all three points", () => {
-    fc.assert(
+  it("finds a circle that passes through all three points", async () => {
+    await fc.assert(
       fc.property(position, position, position, (p1, p2, p3) => {
         fc.pre(Math.min(distance(p1, p2), distance(p2, p3), distance(p3, p1)) > 1e-3)
         // Nearly collinear points have a huge circle that floating point cannot pin down.
