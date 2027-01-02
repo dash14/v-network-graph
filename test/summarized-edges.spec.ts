@@ -219,6 +219,38 @@ describe("the markers of summarized edges", () => {
     expect(marker.querySelector("polygon")?.getAttribute("fill")).toBe("#ff0000")
   })
 
+  test("call a function once, so that the line leaves room for the marker drawn", async () => {
+    const graph = arrows()
+    // Another width for each call.
+    const widths: number[] = []
+    const { screen } = await mountGraph({
+      ...graph,
+      configs: {
+        edge: {
+          ...graph.configs.edge,
+          summarized: {
+            stroke: { width: 1 },
+            marker: {
+              target: {
+                units: "userSpaceOnUse",
+                margin: 0,
+                width: () => {
+                  widths.push(10 + widths.length * 10)
+                  return widths.at(-1)!
+                },
+              },
+            },
+          },
+        },
+      },
+    })
+    expect(widths).toEqual([10])
+    expect(markerAt(screen.container, "end")!.getAttribute("markerWidth")).toBe("10")
+    // The line ends at the marker, which reaches the node with a radius of 16 at x 100.
+    const line = screen.container.querySelector(".v-ng-line-summarized .v-ng-line")!
+    expect(line.getAttribute("d")).toMatch(/ L 74 0$/)
+  })
+
   // Each edge in turn, as the group may reorder them.
   test.each(["edge1", "edge2"])(
     "take the marker other than none from %s among the edges",

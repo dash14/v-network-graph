@@ -12,7 +12,7 @@ import * as NodeModel from "@/models/node"
 import * as PathModel from "@/models/path"
 import * as EdgeGroup from "@/modules/edge/group"
 import type { UpdatableCurrentPositions } from "./currentPositions"
-import { makeEdgePlacement } from "./edgePlacement"
+import { EdgePlacement, makeEdgePlacement } from "./edgePlacement"
 import { createEdgeEntries, createNewEdgeState, selectableEdgesOf } from "./edgeState"
 import { MarkerState } from "./marker"
 import { createNewNodeState, makeOpposingNodes } from "./nodeState"
@@ -38,6 +38,8 @@ interface States {
   layouts: Layouts
   /** Where the markers are made, for the summarized edges, which have no state. */
   markers: { state: MarkerState; instanceId: string }
+  /** What the line of a summarized group is drawn with, the same as it is placed with. */
+  summarizedLine: EdgePlacement["summarizedLine"]
 }
 
 export type ReadonlyStates = Readonly<States>
@@ -227,6 +229,7 @@ export function provideStates(
     edgeZOrderedList,
     pathZOrderedList,
     markers: { state: makerState, instanceId },
+    summarizedLine: edgePlacement.summarizedLine,
   }
   provide(statesKey, states)
   return {

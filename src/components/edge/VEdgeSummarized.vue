@@ -27,7 +27,7 @@ const {
   handleEdgesContextMenu,
 } = useMouseOperation()
 
-const { edgeStates, markers } = useStates()
+const { edgeStates, markers, summarizedLine } = useStates()
 
 // Since the specified edges are in the same pair,
 // get the first one and draw it.
@@ -55,7 +55,7 @@ watchEffect(() => {
 const edgeIds = computed(() => Object.keys(props.edges))
 const labelConfig = computed(() => Config.values(config.summarized.label, props.edges))
 const shapeConfig = computed(() => Config.values(config.summarized.shape, props.edges))
-const strokeConfig = computed(() => Config.values(config.summarized.stroke, props.edges))
+const line = computed(() => summarizedLine(props.edges))
 
 const { hovered, selectable, selected } = useSummarizedEdgesState(() => props.edges)
 
@@ -64,11 +64,8 @@ const { makeMarker, clearMarker } = useMarker(markers.state)
 let madeMarkers: { source?: string; target?: string } = {}
 const markerIds = shallowRef(madeMarkers)
 watchEffect(() => {
-  const stroke = strokeConfig.value
-  const marker = config.summarized.marker
   // The drawn edge is the first one, as the states are made before the group is drawn.
-  const source = Config.values(marker.source, [props.edges, stroke])
-  const target = Config.values(marker.target, [props.edges, stroke])
+  const { stroke, source, target } = line.value
   const { instanceId } = markers
   const previous = madeMarkers
   madeMarkers = {
@@ -98,7 +95,7 @@ onUnmounted(() => {
     <v-line
       v-bind="pos"
       :loop="loop"
-      :config="strokeConfig"
+      :config="line.stroke"
       :marker-start="markerIds.source"
       :marker-end="markerIds.target"
       :data-edge-id="edgeIds[0]"
