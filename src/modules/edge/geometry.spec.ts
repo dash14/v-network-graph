@@ -560,6 +560,25 @@ describe("calculateEdgeGeometry", () => {
       expect(g.loop!.center.x).toBeCloseTo(-44)
     })
 
+    it.each([
+      ["circle", { type: "circle", radius: 16, strokeWidth: 4 }, 18],
+      ["rectangle", { type: "rect", width: 60, height: 20, borderRadius: 0, strokeWidth: 4 }, 32],
+    ])("should put the tip of a marker outside the stroke of a %s node", (_, nodeShape, reach) => {
+      const marker: MarkerStyle = { ...arrow, units: "userSpaceOnUse", margin: 0 }
+      const g = calculateEdgeGeometry(
+        loopInput({
+          sourceShape: nodeShape as ShapeStyle,
+          targetShape: nodeShape as ShapeStyle,
+          line: { normalWidth: 2, source: marker, target: marker },
+        })
+      )
+      for (const end of ["p1", "p2"] as const) {
+        const tip = markerAt(g, end, 5)(1)
+        // The loop is on the left, where both reach as far.
+        expect(nodeShape.type === "circle" ? distance(tip, node) : -tip.x).toBeCloseTo(reach)
+      }
+    })
+
     describe("on a rectangle node", () => {
       // Wider than the loop, which goes out of its left side.
       const rect = { type: "rect", width: 60, height: 20, borderRadius: 0, strokeWidth: 0 }

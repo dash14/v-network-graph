@@ -19,7 +19,7 @@ export interface NodeOutline {
 const TOLERANCE = 1e-9
 
 /**
- * Make the outline of a node, without its stroke.
+ * Make the outline of a node, with the outer half of its stroke as for the other edges.
  * @param shape the shape of the node
  * @param position the position of the node
  * @param scale the scale factor
@@ -27,13 +27,15 @@ const TOLERANCE = 1e-9
  */
 export function outlineOf(shape: AnyShapeStyle, position: Position, scale: number): NodeOutline {
   const center = Vector2D.fromObject(position)
+  const stroke = (shape.strokeWidth / 2) * scale
   if (shape.type === "circle") {
-    const r = shape.radius * scale
+    const r = shape.radius * scale + stroke
     return { center, halfWidth: r, halfHeight: r, cornerRadiusX: r, cornerRadiusY: r }
   }
-  const halfWidth = (shape.width / 2) * scale
-  const halfHeight = (shape.height / 2) * scale
-  const r = Math.max(shape.borderRadius * scale, 0)
+  const halfWidth = (shape.width / 2) * scale + stroke
+  const halfHeight = (shape.height / 2) * scale + stroke
+  // The stroke rounds the outside of a corner only where the corner itself is rounded.
+  const r = shape.borderRadius > 0 ? shape.borderRadius * scale + stroke : 0
   return {
     center,
     halfWidth,
