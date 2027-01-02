@@ -21,11 +21,13 @@ async function renderGraph(
     graphNodes = nodes as Record<string, object>,
     positions = layouts.nodes as Record<string, { x: number; y: number }>,
     scale = 1,
+    onStyle = undefined as ((style: { width: string }) => void) | undefined,
   } = {}
 ) {
   const events: RecordedEvent[] = []
   const graph = ref<VNetworkGraphInstance>()
   const style = reactive({ width: `${size.width}px`, height: `${size.height}px` })
+  onStyle?.(style)
   const shown = ref(true)
   const state = reactive({ configs })
   const screen = await render(
@@ -245,6 +247,76 @@ describe("resizing", () => {
   })
 })
 
+describe("resizing a container of a fractional size", () => {
+  const size = { width: WIDTH + 0.5, height: HEIGHT + 0.25 }
+  const twoFrames = () =>
+    new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+
+  test("emits no resize for the size it loads with", async () => {
+    const { events, loaded } = await renderGraph({}, { size })
+    await loaded()
+    await twoFrames()
+    expect(payloadsOf(events, "view:resize")).toEqual([])
+  })
+
+  test("emits and pans by a change of less than a pixel", async () => {
+    const { graph, style, events, loaded } = await renderGraph({}, { size })
+    await loaded()
+    await twoFrames()
+    const pan = graph().getPan()
+
+    style.width = `${WIDTH + 0.75}px`
+    await expect.poll(() => payloadsOf(events, "view:resize")).toHaveLength(1)
+    expect(payloadsOf(events, "view:resize")[0]).toMatchObject({
+      width: WIDTH + 0.75,
+      height: HEIGHT + 0.25,
+    })
+    expect(graph().getPan().x).toBeCloseTo(pan.x + 0.125)
+    expect(graph().getPan().y).toBeCloseTo(pan.y)
+  })
+})
+
+test("the resized size includes the padding and the border of the container", async () => {
+  const { screen, style, events, loaded } = await renderGraph({})
+  await loaded()
+  const container = screen.container.querySelector<HTMLElement>(".v-ng-container")!
+  container.style.cssText = "box-sizing: border-box; padding: 10px; border: 5px solid"
+
+  style.width = `${WIDTH + 100}px`
+  await expect
+    .poll(() => payloadsOf(events, "view:resize").at(-1))
+    .toMatchObject({ width: WIDTH + 100, height: HEIGHT })
+})
+
+test("the resized width and height are not swapped in vertical writing", async () => {
+  const { screen, style, events, loaded } = await renderGraph({})
+  await loaded()
+  screen.container.style.writingMode = "vertical-rl"
+
+  style.width = `${WIDTH + 100}px`
+  await expect
+    .poll(() => payloadsOf(events, "view:resize"))
+    .toMatchObject([{ width: WIDTH + 100, height: HEIGHT }])
+})
+
+test("a resize before the first notification of the observer is followed", async () => {
+  let style: { width: string } | undefined
+  const { events, loaded, ...rendered } = await renderGraph(
+    {
+      view: {
+        // The container gets its new size after the graph measured it, and before the next frame.
+        onSvgPanZoomInitialized: () => queueMicrotask(() => (style!.width = `${WIDTH + 100}px`)),
+      },
+    },
+    { onStyle: v => (style = v) }
+  )
+  await loaded()
+  await expect
+    .poll(() => payloadsOf(events, "view:resize"))
+    .toMatchObject([{ width: WIDTH + 100, height: HEIGHT }])
+  expect(rendered.graph().getSizes().width).toBe(WIDTH + 100)
+})
+
 describe("in a container scaled by an ancestor", () => {
   test("keeps the view centered and emits the size before the scaling", async () => {
     const { graph, style, events, loaded } = await renderGraph({}, { scale: 0.5 })
@@ -285,6 +357,32 @@ describe("in a container scaled by an ancestor", () => {
     }
     expect(await fit(0.5)).toEqual(await fit(1))
   })
+})
+
+test("a resize is followed where the observer reports no borderBoxSize", async () => {
+  const Native = ResizeObserver
+  vi.stubGlobal(
+    "ResizeObserver",
+    class extends Native {
+      constructor(callback: ResizeObserverCallback) {
+        super(([{ target }], observer) =>
+          callback([{ target } as unknown as ResizeObserverEntry], observer)
+        )
+      }
+    }
+  )
+  onTestFinished(() => {
+    vi.unstubAllGlobals()
+  })
+  const { graph, style, events, loaded } = await renderGraph({})
+  await loaded()
+  const pan = graph().getPan()
+
+  style.width = `${WIDTH + 100}px`
+  await expect
+    .poll(() => payloadsOf(events, "view:resize"))
+    .toMatchObject([{ width: WIDTH + 100, height: HEIGHT }])
+  expect(graph().getPan()).toEqual({ x: pan.x + 50, y: pan.y })
 })
 
 describe("without ResizeObserver", () => {

@@ -3,7 +3,7 @@ import type { Ref } from "vue"
 import { computed, ref, watch } from "vue"
 import { nonNull } from "@/common/common"
 import { Configs, ViewConfig } from "@/common/configs"
-import { Events } from "@/common/types"
+import { Events, Size } from "@/common/types"
 import { provideContainers } from "@/composables/container"
 import { useSvgPanZoom } from "@/composables/svg-pan-zoom"
 import { provideZoomLevel } from "@/composables/zoom"
@@ -13,6 +13,17 @@ export enum CanvasState {
   INITIAL = 0,
   LOADED = 1,
   UNLOADED = 2,
+}
+
+/** The size of the observed element before CSS transforms, with its fraction. */
+function getBorderBoxSize(entry: ResizeObserverEntry): Size {
+  const target = entry.target as HTMLElement
+  // Safari before 15.4 has no borderBoxSize.
+  const size = entry.borderBoxSize?.[0]
+  if (!size) return { width: target.offsetWidth, height: target.offsetHeight }
+  return getComputedStyle(target).writingMode === "horizontal-tb"
+    ? { width: size.inlineSize, height: size.blockSize }
+    : { width: size.blockSize, height: size.inlineSize }
 }
 
 /**
@@ -62,14 +73,24 @@ export function useGraphCanvas(
 
   // Observe container resizing
   const rectSize = { width: 0, height: 0 }
+  let isRectSizeRounded = true
   // Observes the container only while svg-pan-zoom exists.
   // Server-side rendering has no ResizeObserver.
   const resizeObserver = globalThis.ResizeObserver
     ? new ResizeObserver(([entry]) => {
         const instance = nonNull(svgPanZoom.value, "svg-pan-zoom instance")
         instance.resize()
-        const { clientWidth: width, clientHeight: height } = entry.target
-        if (rectSize.width === width && rectSize.height === height) return
+        const { width, height } = getBorderBoxSize(entry)
+        // The size on mount is rounded, so the first notification differs from it by a fraction.
+        const tolerance = isRectSizeRounded ? 1 : 0
+        isRectSizeRounded = false
+        if (
+          Math.abs(rectSize.width - width) <= tolerance &&
+          Math.abs(rectSize.height - height) <= tolerance
+        ) {
+          Object.assign(rectSize, { width, height })
+          return
+        }
         if (configs.view.autoPanOnResize) {
           // Pan to keep the view area centered
           instance.panBy({ x: -(rectSize.width - width) / 2, y: -(rectSize.height - height) / 2 })
@@ -93,7 +114,7 @@ export function useGraphCanvas(
       configs.view.mouseWheelZoomEnabled
     )
     configs.view.onSvgPanZoomInitialized?.(instance)
-    Object.assign(rectSize, { width: c.clientWidth, height: c.clientHeight })
+    Object.assign(rectSize, { width: c.offsetWidth, height: c.offsetHeight })
     viewport.value?.addEventListener("touchstart", stopEventPropagation, { passive: false })
   })
   onSvgPanZoomUnmounted(() => {
