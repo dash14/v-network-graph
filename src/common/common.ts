@@ -17,6 +17,8 @@ export type RecursivePartial<T> = {
 }
 
 declare class Id<T extends string> {
+  // Never read: it only keeps the type apart from a plain T.
+  // oxlint-disable-next-line no-unused-private-class-members
   private IDENTITY: T
 }
 
