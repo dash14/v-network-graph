@@ -119,20 +119,17 @@ export function calculateEdgeGeometry(input: EdgeGeometryInput): EdgeGeometry {
     return { origin, labelPosition, position, curve: undefined, loop }
   }
 
-  if (isStartEdgeOfNode) {
-    sourceMargin += sourceShapeMargin
-    targetMargin += targetShapeMargin
-  }
+  // the margins along a straight line
+  const straightMargins: [number, number] = isStartEdgeOfNode
+    ? [(sourceMargin + sourceShapeMargin) * s, (targetMargin + targetShapeMargin) * s]
+    : [0, 0]
 
   // calculate the line segments to be displayed with margins applied
   // Nodes at the same position give a curve no direction to bend from, so the edge is drawn straight.
   const isSamePosition = source.x === target.x && source.y === target.y
   if (input.type === "straight" || summarized || isSamePosition) {
     const origin = shiftedPosition
-    const position =
-      sourceMargin === 0 && targetMargin === 0
-        ? origin
-        : LineUtils.applyMargin(origin, sourceMargin * s, targetMargin * s)
+    const position = applyMargins(origin, straightMargins)
     return { origin, labelPosition, position, curve: undefined, loop: undefined }
   }
 
@@ -142,14 +139,19 @@ export function calculateEdgeGeometry(input: EdgeGeometryInput): EdgeGeometry {
   const shift = layoutPoint // undefined after node deletion
     ? layoutPoint.groupWidth / 2 - layoutPoint.pointInGroup
     : 0
+  if (shift === 0) {
+    // The line connecting the centers of the nodes is regarded as a straight line.
+    const position = applyMargins(origin, straightMargins)
+    return { origin, labelPosition, position, curve: undefined, loop: undefined }
+  }
 
-  const [position, curve] = calculateCurveGeometry(
-    origin,
-    shiftedPosition,
-    shift,
-    sourceMargin * s,
-    targetMargin * s
-  )
+  const ends: [CurveEnd, CurveEnd] | undefined = isStartEdgeOfNode
+    ? [
+        { outline: NodeOutline.outlineOf(sourceShape, source, s), margin: sourceMargin * s },
+        { outline: NodeOutline.outlineOf(targetShape, target, s), margin: targetMargin * s },
+      ]
+    : undefined
+  const [position, curve] = calculateCurveGeometry(origin, shiftedPosition, ends)
   return { origin, labelPosition, position, curve, loop: undefined }
 }
 
@@ -344,12 +346,27 @@ function quadraticSegment(p0: Position, c: Position, p2: Position): Segment {
   }
 }
 
+function applyMargins(line: LinePosition, [source, target]: [number, number]): LinePosition {
+  return source === 0 && target === 0 ? line : LineUtils.applyMargin(line, source, target)
+}
+
+/** The node at an end of a curve, and the margin from its outline, the marker included. */
+interface CurveEnd {
+  outline: NodeOutline.NodeOutline
+  margin: number
+}
+
+/**
+ * Calculate the curve of an edge.
+ * @param originPosition the line between the centers of the nodes
+ * @param shiftedPosition the line shifted to the top of the curve
+ * @param ends the ends to keep out of the nodes, or undefined to draw between their centers
+ * @returns the ends of the curve, and the curve unless the margins leave none of it
+ */
 function calculateCurveGeometry(
   originPosition: LinePosition,
   shiftedPosition: LinePosition,
-  shift: number,
-  sourceMargin: number,
-  targetMargin: number
+  ends: [CurveEnd, CurveEnd] | undefined
 ): [LinePosition, Curve | undefined] {
   // The curve is assumed to be part of a perfect circle and is drawn
   // as a Bezier curve.
@@ -366,17 +383,6 @@ function calculateCurveGeometry(
   )
 
   let position: LinePosition
-  let curve: Curve | undefined = undefined
-
-  if (shift === 0) {
-    // The line connecting the centers of the nodes is regarded as a straight line.
-    if (sourceMargin === 0 && targetMargin === 0) {
-      position = originPosition
-    } else {
-      position = LineUtils.applyMargin(originPosition, sourceMargin, targetMargin)
-    }
-    return [position, curve]
-  }
 
   // Apply margin to the line.
   const centerToTop = VectorLine.fromVectors(center, shiftedCenter)
@@ -387,31 +393,25 @@ function calculateCurveGeometry(
     centerToTop
   )
 
-  if (sourceMargin === 0 && targetMargin === 0) {
+  if (!ends) {
     position = originPosition
   } else {
+    // The direction to move the source in, the target goes the other way.
+    const turn = theta0 > 0 ? -1 : 1
+    const sourceMove = angleToCurveEnd(ends[0], center, radius, turn)
+    const targetMove = angleToCurveEnd(ends[1], center, radius, -turn)
+
     // If the margins leave none of the arc, allowing for rounding, a short line is shown at the
     // center. The top is the middle of the arc, so the arc spans twice the angle up to it.
-    const arcLength = 2 * Math.abs(theta0) * radius
-    if (sourceMargin + targetMargin >= arcLength * (1 - 1e-9)) {
+    if (sourceMove + targetMove >= 2 * Math.abs(theta0) * (1 - 1e-9)) {
       const c = shiftedCenter.clone().add(shifted.v.normalize().multiplyScalar(0.5))
       position = LineUtils.toLinePosition(shiftedCenter, c)
-      return [position, curve]
+      return [position, undefined]
     }
 
-    // The endpoints of the display line are the point on the circumference
-    // moved by the margin from the origin end points.
-    let sourceMoveRad = sourceMargin / radius
-    let targetMoveRad = targetMargin / radius
-
-    // Determine which direction to move.
-    if (theta0 > 0) {
-      sourceMoveRad *= -1
-      targetMoveRad *= -1
-    }
     position = LineUtils.toLinePosition(
-      v2d.moveOnCircumference(origin.source, center, sourceMoveRad),
-      v2d.moveOnCircumference(origin.target, center, -targetMoveRad)
+      v2d.moveOnCircumference(origin.source, center, sourceMove * turn),
+      v2d.moveOnCircumference(origin.target, center, -targetMove * turn)
     )
   }
 
@@ -421,13 +421,55 @@ function calculateCurveGeometry(
     .calculateBezierCurveControlPoint(p1, center, p2, theta0)
     .map(p => p.toObject())
 
-  curve = {
+  const curve = {
     center: shiftedCenter,
     theta: theta0,
     circle: { center, radius },
     control,
   }
   return [position, curve]
+}
+
+// A node is taken as a point below this half size, where rounding would hide its crossings.
+const POINT_SIZE = 0.1
+// How far behind the center of a thin node rounding may put a crossing that lies at the center.
+const CROSSING_SLACK = 0.01
+
+/**
+ * Calculate how far along its circle a curve starts from the center of the node at its end.
+ * @param end the node and the margin
+ * @param center the center of the circle
+ * @param radius the radius of the circle
+ * @param turn the direction of the curve from the node, 1 or -1
+ * @returns the angle, infinite if the circle does not go out of the node
+ */
+function angleToCurveEnd(end: CurveEnd, center: Vector2D, radius: number, turn: number): number {
+  const { outline, margin } = end
+  const angleFrom = (a: Position, b: Position) => {
+    const [v1, v2] = [V2D.subtract(a, center), V2D.subtract(b, center)]
+    return Math.atan2(V2D.cross(v1, v2), V2D.dot(v1, v2)) * turn
+  }
+  // The circle goes through the center of the node, so it first crosses the outline to go out.
+  let exit = Infinity
+  let exitPoint: Vector2D | undefined
+  if (Math.max(outline.halfWidth, outline.halfHeight) < POINT_SIZE) {
+    exit = 0
+    exitPoint = outline.center
+  } else {
+    const slack = CROSSING_SLACK / radius
+    for (const p of NodeOutline.crossingsOfCircle(outline, center, radius)) {
+      const angle = ((angleFrom(outline.center, p) + slack + TURN) % TURN) - slack
+      if (angle < exit) {
+        exit = angle
+        exitPoint = p
+      }
+    }
+  }
+  if (!exitPoint) return Infinity
+  // A marker passing a small node has its tip beside the center of the node.
+  const beside = Math.asin(Math.min(Math.max(margin / radius, 0), 1))
+  const moved = shortenArcEnd(exitPoint, center, radius, outline, margin, turn, beside)
+  return exit + angleFrom(exitPoint, moved)
 }
 
 function calculateArcGeometry(
@@ -467,8 +509,8 @@ function calculateArcGeometry(
         ;[p1, p2] = [p2, p1]
         turn = -1
       }
-      p1 = shortenLoopEnd(p1, center, radius, outline, sourceMargin * s, turn)
-      p2 = shortenLoopEnd(p2, center, radius, outline, targetMargin * s, -turn)
+      p1 = shortenArcEnd(p1, center, radius, outline, sourceMargin * s, turn)
+      p2 = shortenArcEnd(p2, center, radius, outline, targetMargin * s, -turn)
     }
   }
   if (p1 === undefined || p2 === undefined) {
@@ -533,29 +575,31 @@ function loopEndsOnOutline(
 }
 
 /**
- * Move an end of a loop back from the node by its margin, the marker there included. The marker
- * goes on straight from the end along the loop, so the end is where a line of that length first
+ * Move an end of an arc back from the node by its margin, the marker there included. The marker
+ * goes on straight from the end along the arc, so the end is where a line of that length first
  * reaches the outline of the node.
- * @param end the end of the loop on the outline of the node
- * @param center the center of the loop
- * @param radius the radius of the loop
+ * @param end the end of the arc on the outline of the node
+ * @param center the center of the arc
+ * @param radius the radius of the arc
  * @param outline the outline of the node
  * @param length the margin of the end
  * @param turn the direction to move the end in, 1 or -1
+ * @param least the least angle from the node to the end if the marker does not reach the node
  * @returns the moved end
  */
-function shortenLoopEnd(
+function shortenArcEnd(
   end: Point2D,
   center: Vector2D,
   radius: number,
   outline: NodeOutline.NodeOutline,
   length: number,
-  turn: number
+  turn: number,
+  least = 0
 ): Point2D {
   if (length === 0) return end
-  // A negative margin takes the end into the node along the loop.
+  // A negative margin takes the end into the node along the arc.
   if (length < 0) return v2d.moveOnCircumference(end, center, (length / radius) * turn)
-  // A tip that far along the loop is this far from its center.
+  // A tip that far along the arc is this far from its center.
   const tips = NodeOutline.crossingsOfCircle(outline, center, Math.hypot(radius, length))
   const ahead = Math.atan2(length, radius) * turn
   const endBefore = (tip: Vector2D) =>
@@ -603,6 +647,6 @@ function shortenLoopEnd(
   }
   return toNode
     .multiplyScalar(radius)
-    .rotate(hi * turn)
+    .rotate(Math.max(hi, least) * turn)
     .add(center)
 }
