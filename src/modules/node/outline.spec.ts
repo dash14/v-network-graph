@@ -13,8 +13,8 @@ import {
 
 const origin = { x: 0, y: 0 }
 
-const rect = (width: number, height: number, borderRadius: number) =>
-  ({ type: "rect", width, height, borderRadius, strokeWidth: 4 }) as AnyShapeStyle
+const rect = (width: number, height: number, borderRadius: number, strokeWidth = 0) =>
+  ({ type: "rect", width, height, borderRadius, strokeWidth }) as AnyShapeStyle
 
 // Sorted so that crossings found in any order compare equal.
 const sorted = (points: Position[]) =>
@@ -24,35 +24,41 @@ const sorted = (points: Position[]) =>
     .filter((p, i, all) => i === 0 || Math.hypot(p[0] - all[i - 1][0], p[1] - all[i - 1][1]) > 1e-9)
 
 describe("outlineOf", () => {
-  it("should make a circle a rectangle whose corners meet, without the stroke", () => {
+  it("should make a circle a rectangle whose corners meet, with half its stroke", () => {
     const shape = { type: "circle", radius: 10, strokeWidth: 4 } as AnyShapeStyle
     expect(outlineOf(shape, { x: 1, y: 2 }, 2)).toEqual({
       center: new Vector2D(1, 2),
-      halfWidth: 20,
-      halfHeight: 20,
-      cornerRadiusX: 20,
-      cornerRadiusY: 20,
+      halfWidth: 24,
+      halfHeight: 24,
+      cornerRadiusX: 24,
+      cornerRadiusY: 24,
     })
   })
 
-  it("should scale a rectangle without its stroke", () => {
-    expect(outlineOf(rect(60, 20, 3), origin, 2)).toEqual({
+  it("should scale a rectangle with half its stroke", () => {
+    expect(outlineOf(rect(60, 20, 3, 4), origin, 2)).toEqual({
       center: new Vector2D(0, 0),
-      halfWidth: 60,
-      halfHeight: 20,
-      cornerRadiusX: 6,
-      cornerRadiusY: 6,
+      halfWidth: 64,
+      halfHeight: 24,
+      cornerRadiusX: 10,
+      cornerRadiusY: 10,
     })
+  })
+
+  it("should keep the corners of a rectangle sharp under its stroke", () => {
+    const outline = outlineOf(rect(60, 20, 0, 4), origin, 1)
+    expect([outline.cornerRadiusX, outline.cornerRadiusY]).toEqual([0, 0])
   })
 
   it.each([
-    [16, 16, 10],
-    [40, 30, 10],
-    [-1, 0, 0],
+    [16, 0, 16, 10],
+    [40, 0, 30, 10],
+    [-1, 0, 0, 0],
+    [40, 4, 32, 12],
   ])(
-    "should clamp a corner radius of %s to each half of the rectangle, as SVG does",
-    (borderRadius, x, y) => {
-      const outline = outlineOf(rect(60, 20, borderRadius), origin, 1)
+    "should clamp a corner radius of %s with a stroke of %s to each half of the rectangle, as SVG does",
+    (borderRadius, strokeWidth, x, y) => {
+      const outline = outlineOf(rect(60, 20, borderRadius, strokeWidth), origin, 1)
       expect([outline.cornerRadiusX, outline.cornerRadiusY]).toEqual([x, y])
     }
   )
@@ -97,7 +103,11 @@ describe("outwardNormal", () => {
   })
 
   it("should point out of a circle along its radius", () => {
-    const circle = outlineOf({ type: "circle", radius: 10 } as AnyShapeStyle, origin, 1)
+    const circle = outlineOf(
+      { type: "circle", radius: 10, strokeWidth: 0 } as AnyShapeStyle,
+      origin,
+      1
+    )
     expect(outwardNormal(circle, { x: 10, y: 0 })).toEqual(new Vector2D(1, 0))
     const n = outwardNormal(circle, { x: -6, y: 8 })
     expect(n.x).toBeCloseTo(-0.6)
@@ -160,7 +170,11 @@ describe("crossingsOfCircle", () => {
   })
 
   it("should cross a circle", () => {
-    const outline = outlineOf({ type: "circle", radius: 10 } as AnyShapeStyle, origin, 1)
+    const outline = outlineOf(
+      { type: "circle", radius: 10, strokeWidth: 0 } as AnyShapeStyle,
+      origin,
+      1
+    )
     expect(cross(outline, 0, 20, Math.sqrt(260)).map(p => p.map(v => +v.toFixed(9)))).toEqual([
       [-8, 6],
       [8, 6],
