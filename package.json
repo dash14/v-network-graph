@@ -68,7 +68,7 @@
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-oxlint": "~1.97.0",
     "eslint-plugin-vue": "^10.11.1",
-    "fast-check": "^4.10.2",
+    "fast-check": "^5.0.0",
     "lefthook": "^2.1.16",
     "oxfmt": "^0.82.0",
     "oxlint": "~1.97.0",
