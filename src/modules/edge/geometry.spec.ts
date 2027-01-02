@@ -246,8 +246,9 @@ describe("calculateEdgeGeometry", () => {
       const g = calculateEdgeGeometry(input({ type: "curve", layoutPoint, margin: 4, scale: 2 }))
       const { center } = g.curve!.circle
 
-      expect(arcBetween(center, g.origin.p1, g.position.p1)).toBeCloseTo(40)
-      expect(arcBetween(center, g.origin.p2, g.position.p2)).toBeCloseTo(40)
+      // The margin is straight, so slightly longer along the circle.
+      expect(arcBetween(center, g.origin.p1, g.position.p1)).toBeCloseTo(40, 1)
+      expect(arcBetween(center, g.origin.p2, g.position.p2)).toBeCloseTo(40, 1)
     })
 
     it.each([
@@ -277,6 +278,157 @@ describe("calculateEdgeGeometry", () => {
       expect(atSource.position.p1.x).toBeCloseTo(0)
       expect(atSource.position.p1.y).toBeCloseTo(0)
       expect(atSource.position.p2.x).toBeLessThan(100)
+    })
+
+    describe.each([
+      ["a circle", { type: "circle", radius: 16, strokeWidth: 0 }],
+      ["a rectangle", { type: "rect", width: 60, height: 20, borderRadius: 0, strokeWidth: 0 }],
+      [
+        "a tall rectangle",
+        { type: "rect", width: 20, height: 60, borderRadius: 4, strokeWidth: 2 },
+      ],
+    ])("between nodes of %s", (_, nodeShape) => {
+      const shape = nodeShape as ShapeStyle
+      const nodes = { source: { x: 0, y: 0 }, target: { x: 120, y: 50 } }
+      const curveOf = (bend: number, width: number, overrides: Partial<EdgeGeometryInput> = {}) => {
+        const marker: MarkerStyle = { ...arrow, units: "userSpaceOnUse", width, margin: 0 }
+        return calculateEdgeGeometry(
+          input({
+            ...nodes,
+            type: "curve",
+            sourceShape: shape,
+            targetShape: shape,
+            layoutPoint: {
+              edge,
+              pointInGroup: bend > 0 ? 0 : -2 * bend,
+              groupWidth: 2 * Math.abs(bend),
+            },
+            line: { normalWidth: 2, source: marker, target: marker },
+            ...overrides,
+          })
+        )
+      }
+      // A marker goes on straight from the end, away from the control point next to it.
+      const tipOf = (g: EdgeGeometry, end: "p1" | "p2", length: number) => {
+        const p = g.position[end]
+        const control = g.curve!.control.at(end === "p1" ? 0 : -1)!
+        const along = V2D.multiplyScalar(V2D.subtract(p, control), length / distance(p, control))
+        return V2D.add(p, along)
+      }
+
+      it.each([
+        [10, 8],
+        [-10, 20],
+        [30, 8],
+        [-50, 20],
+      ])(
+        "should put the tips of markers on the outlines, bent by %s with markers of %s",
+        (bend, width) => {
+          const g = curveOf(bend, width)
+          for (const [end, node] of [
+            ["p1", nodes.source],
+            ["p2", nodes.target],
+          ] as const) {
+            const outline = outlineOf(shape, node, 1)
+            expect(distanceOutside(outline, tipOf(g, end, width))).toBeCloseTo(0)
+            expect(distanceOutside(outline, g.position[end])).toBeGreaterThan(0)
+          }
+        }
+      )
+
+      it.each([20, 40])(
+        "should keep a marker of %s touching the outline, if not with its tip",
+        width => {
+          const g = curveOf(30, width)
+          for (const [end, node] of [
+            ["p1", nodes.source],
+            ["p2", nodes.target],
+          ] as const) {
+            const outline = outlineOf(shape, node, 1)
+            const closest = Math.min(
+              ...[...Array(1001)].map((_, i) =>
+                distanceOutside(outline, tipOf(g, end, (width * i) / 1000))
+              )
+            )
+            expect(closest).toBeGreaterThan(-1e-9)
+            expect(closest).toBeCloseTo(0, 1)
+          }
+        }
+      )
+
+      it("should scale the nodes and the markers", () => {
+        const g = curveOf(30, 5, { scale: 2, target: { x: 240, y: 100 } })
+        expect(distanceOutside(outlineOf(shape, nodes.source, 2), tipOf(g, "p1", 10))).toBeCloseTo(
+          0
+        )
+      })
+
+      it("should take the ends into the nodes with a negative margin", () => {
+        const g = curveOf(30, 0, { margin: -5 })
+        const plain = curveOf(30, 0)
+        expect(distanceOutside(outlineOf(shape, nodes.source, 1), plain.position.p1)).toBeCloseTo(0)
+        expect(arcBetween(g.curve!.circle.center, plain.position.p1, g.position.p1)).toBeCloseTo(5)
+        expect(distanceOutside(outlineOf(shape, nodes.source, 1), g.position.p1)).toBeLessThan(0)
+      })
+    })
+
+    it.each([0, 0.2, 1])("should keep the margin from a node with a radius of %s", radius => {
+      const small = { type: "circle", radius, strokeWidth: 0 } as ShapeStyle
+      const g = calculateEdgeGeometry(
+        input({
+          type: "curve",
+          layoutPoint: { edge, pointInGroup: 0, groupWidth: 60 },
+          sourceShape: small,
+          targetShape: small,
+          margin: 15,
+        })
+      )
+      for (const end of ["p1", "p2"] as const) {
+        const d = distance(g.origin[end], g.position[end])
+        expect(d).toBeGreaterThan(15)
+        expect(d).toBeLessThan(15 + radius + 0.5)
+      }
+    })
+
+    it.each([
+      ["a point", point],
+      ["a vertical line", { type: "rect", width: 0, height: 20, borderRadius: 0, strokeWidth: 0 }],
+      [
+        "a horizontal line",
+        { type: "rect", width: 30, height: 0, borderRadius: 0, strokeWidth: 0 },
+      ],
+    ])("should draw a curve from %s in any direction", (_, nodeShape) => {
+      for (let degree = 0; degree < 360; degree += 7) {
+        const rad = (degree * Math.PI) / 180
+        const source = { x: 1000.1, y: -333.3 }
+        const target = { x: source.x + 200 * Math.cos(rad), y: source.y + 200 * Math.sin(rad) }
+        const g = calculateEdgeGeometry(
+          input({
+            source,
+            target,
+            type: "curve",
+            layoutPoint: { edge, pointInGroup: 0, groupWidth: 40 },
+            sourceShape: nodeShape as ShapeStyle,
+            targetShape: nodeShape as ShapeStyle,
+            margin: 10,
+          })
+        )
+        expect(g.curve).toBeDefined()
+      }
+    })
+
+    it("should draw a short line when a node covers the whole circle of the curve", () => {
+      const large = { type: "circle", radius: 300, strokeWidth: 0 } as ShapeStyle
+      const g = calculateEdgeGeometry(
+        input({
+          type: "curve",
+          layoutPoint: { edge, pointInGroup: 0, groupWidth: 60 },
+          sourceShape: large,
+          margin: 1,
+        })
+      )
+      expect(g.curve).toBeUndefined()
+      expect(distance(g.position.p1, g.position.p2)).toBeCloseTo(0.5)
     })
 
     it("should draw the middle edge of a group straight", () => {
