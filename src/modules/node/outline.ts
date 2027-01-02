@@ -55,7 +55,8 @@ export function distanceOutside(outline: NodeOutline, p: Position): number {
   const { cornerRadiusX: rx, cornerRadiusY: ry } = outline
   const [qx, qy] = distancesFromInnerBox(outline, p)
   if (qx > 0 && qy > 0) {
-    // Exact for a circular corner, and zero on the outline for an elliptical one.
+    if (rx === ry) return Math.hypot(qx, qy) - rx
+    // Zero on the outline.
     const k0 = Math.hypot(qx / rx, qy / ry)
     const k1 = Math.hypot(qx / rx ** 2, qy / ry ** 2)
     return (k0 * (k0 - 1)) / k1
@@ -74,7 +75,11 @@ export function outwardNormal(outline: NodeOutline, p: Position): Vector2D {
   const [qx, qy] = distancesFromInnerBox(outline, p)
   const sx = p.x < outline.center.x ? -1 : 1
   const sy = p.y < outline.center.y ? -1 : 1
-  if (qx > 0 && qy > 0) return new Vector2D((sx * qx) / rx ** 2, (sy * qy) / ry ** 2).normalize()
+  if (qx > 0 && qy > 0) {
+    // A sharp corner has no radii to divide by.
+    const [kx, ky] = rx === ry ? [1, 1] : [rx ** 2, ry ** 2]
+    return new Vector2D((sx * qx) / kx, (sy * qy) / ky).normalize()
+  }
   return qx - rx >= qy - ry ? new Vector2D(sx, 0) : new Vector2D(0, sy)
 }
 
@@ -91,6 +96,51 @@ export function reachOf(outline: NodeOutline, n: Position): number {
     Math.abs(n.y) * (halfHeight - ry) +
     Math.hypot(rx * n.x, ry * n.y)
   )
+}
+
+// Enough to narrow a quarter turn down to the precision of a number.
+const SEARCH_STEPS = 100
+
+/**
+ * Find the point in a direction from the center of an outline at a distance outside the outline.
+ * @param outline the outline
+ * @param direction the unit vector of the direction
+ * @param distance the distance from the point to the nearest point of the outline. A negative one
+ * moves the point back from the outline along the direction.
+ * @returns the point and the unit vector pointing out of the outline at the point nearest it
+ */
+export function pointOutside(
+  outline: NodeOutline,
+  direction: Position,
+  distance: number
+): { point: Vector2D; normal: Vector2D } {
+  const gap = Math.max(distance, 0)
+  const ux = Math.abs(direction.x)
+  const uy = Math.abs(direction.y)
+  // The distance to the line touching the outline, widened by the gap, across each normal. The first
+  // line the direction meets is where the point lies.
+  const distanceAt = (angle: number) => {
+    const n = { x: Math.cos(angle), y: Math.sin(angle) }
+    return (gap + reachOf(outline, n)) / (ux * n.x + uy * n.y)
+  }
+  // The distances have a single minimum.
+  let lo = 0
+  let hi = Math.PI / 2
+  for (let i = 0; i < SEARCH_STEPS; i++) {
+    const third = (hi - lo) / 3
+    if (distanceAt(lo + third) <= distanceAt(hi - third)) hi -= third
+    else lo += third
+  }
+  const angle = (lo + hi) / 2
+  return {
+    point: Vector2D.fromObject(direction)
+      .multiplyScalar(distanceAt(angle) + Math.min(distance, 0))
+      .add(outline.center),
+    normal: new Vector2D(
+      Math.cos(angle) * (direction.x < 0 ? -1 : 1),
+      Math.sin(angle) * (direction.y < 0 ? -1 : 1)
+    ),
+  }
 }
 
 /**
@@ -166,7 +216,7 @@ const ELLIPSE_STEPS = 64
 
 /**
  * Calculate where a circle crosses a quarter of an ellipse, by bisection between the points along
- * it on either side of the circle. A circle only touching it is missed.
+ * it on either side of the circle. A circle only touching it may be missed.
  */
 function crossingsOfQuarterEllipse(
   ellipseCenter: Vector2D,
@@ -179,23 +229,38 @@ function crossingsOfQuarterEllipse(
   const pointAt = (t: number) =>
     new Vector2D(ellipseCenter.x + rx * Math.cos(t), ellipseCenter.y + ry * Math.sin(t))
   const outside = (t: number) => pointAt(t).distanceSquared(center) - radius ** 2
-  const crossings: Vector2D[] = []
+  // Positive where the ellipse goes away from the center of the circle.
+  const slope = (t: number) => {
+    const p = pointAt(t).subtract(center)
+    return p.y * ry * Math.cos(t) - p.x * rx * Math.sin(t)
+  }
+  const stops: number[] = []
   const step = Math.PI / 2 / ELLIPSE_STEPS
   for (let i = 0; i < ELLIPSE_STEPS; i++) {
-    let lo = from + i * step
-    let hi = lo + step
-    const sign = Math.sign(outside(lo))
-    if (sign === 0) {
-      crossings.push(pointAt(lo))
-      continue
-    }
-    if (sign * outside(hi) >= 0) continue
-    for (let j = 0; j < 60; j++) {
-      const mid = (lo + hi) / 2
-      if (Math.sign(outside(mid)) === sign) lo = mid
-      else hi = mid
-    }
-    crossings.push(pointAt((lo + hi) / 2))
+    const t = from + i * step
+    stops.push(t)
+    // Also stop where the ellipse is nearest the circle, between two crossings close together.
+    if (slope(t) * slope(t + step) < 0) stops.push(bisect(slope, t, t + step))
+  }
+  stops.push(from + Math.PI / 2)
+
+  const crossings: Vector2D[] = []
+  for (let i = 0; i + 1 < stops.length; i++) {
+    const [lo, hi] = [stops[i], stops[i + 1]]
+    const d = outside(lo)
+    if (d === 0) crossings.push(pointAt(lo))
+    else if (d * outside(hi) < 0) crossings.push(pointAt(bisect(outside, lo, hi)))
   }
   return crossings
+}
+
+/** Find where a function changes its sign between two values. */
+function bisect(f: (t: number) => number, lo: number, hi: number): number {
+  const sign = Math.sign(f(lo))
+  for (let i = 0; i < 60; i++) {
+    const mid = (lo + hi) / 2
+    if (Math.sign(f(mid)) === sign) lo = mid
+    else hi = mid
+  }
+  return (lo + hi) / 2
 }

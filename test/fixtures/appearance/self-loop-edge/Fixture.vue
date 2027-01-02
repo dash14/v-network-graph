@@ -18,7 +18,7 @@ const initialConfigs = vNG.defineConfigs({
     },
     selfLoop: {
       radius: 14,
-      offset: 16,
+      offset: 10,
       angle: 180,
       isClockwise: true,
     },

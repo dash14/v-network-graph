@@ -229,7 +229,7 @@ export function getConfigDefaults(): Configs {
       selfLoop: {
         radius: 12,
         isClockwise: true,
-        offset: 10,
+        offset: 6,
         angle: 270,
       },
       keepOrder: "clock",

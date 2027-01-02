@@ -122,7 +122,7 @@ export default [
     props: {
       ...looped,
       configs: {
-        edge: { selfLoop: { offset: 30, isClockwise: false } },
+        edge: { selfLoop: { offset: 26, isClockwise: false } },
         path: { visible: true, curveInNode: true },
       },
     },

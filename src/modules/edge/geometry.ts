@@ -443,29 +443,32 @@ function calculateArcGeometry(
   const s = scale
 
   // calculate the center position of the Arc
-  const radius = (selfLoopStyle.radius + pointInGroup / 2) * s
-  const d = selfLoopStyle.offset * s + radius
+  const outline = NodeOutline.outlineOf(nodeShape, nodePos, s)
+  const widening = pointInGroup / 2
+  const radius = (selfLoopStyle.radius + widening) * s
   const rad = (selfLoopStyle.angle - 90) * (Math.PI / 180)
-  const center = Vector2D.fromObject({
-    x: nodePos.x + d * Math.cos(rad),
-    y: nodePos.y + d * Math.sin(rad),
-  })
+  const { point, normal } = NodeOutline.pointOutside(
+    outline,
+    { x: Math.cos(rad), y: Math.sin(rad) },
+    selfLoopStyle.offset * s
+  )
+  // A wider loop in a group is moved away as much, so that all share the point nearest the node.
+  const center = normal.multiplyScalar(widening * s).add(point)
 
   const isClockwise = selfLoopStyle.isClockwise
 
   let p1: Point2D | undefined, p2: Point2D | undefined
   if (isStartEdgeOfNode) {
-    const outline = NodeOutline.outlineOf(nodeShape, nodePos, s)
     const ends = loopEndsOnOutline(center, radius, outline)
     if (ends) {
       ;[p1, p2] = ends
-      let direction = 1
+      let turn = 1
       if (!isClockwise) {
         ;[p1, p2] = [p2, p1]
-        direction = -1
+        turn = -1
       }
-      p1 = shortenLoopEnd(p1, center, radius, outline, sourceMargin * s, direction)
-      p2 = shortenLoopEnd(p2, center, radius, outline, targetMargin * s, -direction)
+      p1 = shortenLoopEnd(p1, center, radius, outline, sourceMargin * s, turn)
+      p2 = shortenLoopEnd(p2, center, radius, outline, targetMargin * s, -turn)
     }
   }
   if (p1 === undefined || p2 === undefined) {
@@ -518,10 +521,11 @@ function loopEndsOnOutline(
   const apexAngle = away.angle()
   let before: [number, Vector2D] | undefined
   let after: [number, Vector2D] | undefined
-  for (const p of NodeOutline.crossingsOfCircle(outline, center, radius)) {
+  // Slightly larger, so that rounding does not miss a loop touching the node.
+  const reach = radius * (1 + 1e-9)
+  for (const p of NodeOutline.crossingsOfCircle(outline, center, reach)) {
     // the angle from the apex, in [0, 2 PI)
     const angle = (((p.clone().subtract(center).angle() - apexAngle) % TURN) + TURN) % TURN
-    // A loop touching the node meets it once, opposite the apex, where both ends are.
     if (!after || angle < after[0]) after = [angle, p]
     if (!before || angle > before[0]) before = [angle, p]
   }
