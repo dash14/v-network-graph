@@ -4,7 +4,7 @@ import { isEqual } from "lodash-es"
 import type { ComputedRef, ReactiveEffectRunner, Ref, ShallowRef } from "vue"
 import { computed, effect, shallowRef, stop, toRef, triggerRef, watchEffect } from "vue"
 import { Reactive } from "@/common/common"
-import { Config, EdgeConfig, ShapeStyle } from "@/common/configs"
+import { Config, EdgeConfig, MarkerStyle, ShapeStyle, StrokeStyle } from "@/common/configs"
 import { Edge, Edges, Position } from "@/common/types"
 import * as EdgeModel from "@/models/edge"
 import * as NodeModel from "@/models/node"
@@ -36,12 +36,19 @@ function withoutColors(shape: ShapeStyle): ShapeStyle {
   return { ...shape, color: "", strokeColor: undefined, strokeDasharray: undefined }
 }
 
-// The stroke and markers that a summarized line is drawn with, from the source of the first edge.
-function summarizedLineOf(config: EdgeConfig, edges: Edges) {
+/** What a summarized line is drawn with, from the source of the first edge of the group. */
+export interface SummarizedLine {
+  first: Edge
+  stroke: StrokeStyle
+  source: MarkerStyle
+  target: MarkerStyle
+}
+
+function summarizedLineOf(config: EdgeConfig, edges: Edges): SummarizedLine {
   const stroke = Config.values(config.summarized.stroke, edges)
   return {
     first: Object.values(edges)[0],
-    normalWidth: stroke.width,
+    stroke,
     source: Config.values(config.summarized.marker.source, [edges, stroke]),
     target: Config.values(config.summarized.marker.target, [edges, stroke]),
   }
@@ -49,10 +56,10 @@ function summarizedLineOf(config: EdgeConfig, edges: Edges) {
 
 // The summarized line as placed from the source of the given edge, so that every edge of the group
 // places it the same.
-function orientedLine(line: ReturnType<typeof summarizedLineOf>, edge: Edge) {
+function orientedLine(line: SummarizedLine, edge: Edge) {
   const reversed = edge.source !== line.first.source
   return {
-    normalWidth: line.normalWidth,
+    normalWidth: line.stroke.width,
     source: reversed ? line.target : line.source,
     target: reversed ? line.source : line.target,
   }
@@ -64,6 +71,8 @@ export type EdgeGeometryRefs = { [K in keyof EdgeGeometry]: ShallowRef<EdgeGeome
 export interface EdgePlacement {
   /** The geometry of each placed edge, to read without tracking. */
   geometries: ReadonlyMap<string, EdgeGeometry>
+  /** What the line of a summarized group is drawn with, worked out once for each group. */
+  summarizedLine: (edges: Edges) => SummarizedLine
   /** Re-place the given edges, as their nodes moved. */
   placeEdges: (ids: Set<string>) => void
   /**
@@ -95,7 +104,7 @@ export function makeEdgePlacement(
 ): EdgePlacement {
   const placers = new Map<string, ReactiveEffectRunner>()
   // Once for each group, rather than for each of its edges.
-  const summarizedLines = new WeakMap<Edges, ComputedRef<ReturnType<typeof summarizedLineOf>>>()
+  const summarizedLines = new WeakMap<Edges, ComputedRef<SummarizedLine>>()
   const summarizedLine = (edges: Edges) => {
     let line = summarizedLines.get(edges)
     if (!line) {
@@ -267,6 +276,7 @@ export function makeEdgePlacement(
 
   return {
     geometries,
+    summarizedLine,
     placeEdges: ids => placeEdges(ids),
     placeEdgesAhead,
     followStyleChanges,
