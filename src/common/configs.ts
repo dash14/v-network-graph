@@ -265,7 +265,7 @@ export type EdgeKeepOrderType = "clock" | "vertical" | "horizontal"
 
 export interface SelfLoopEdgeStyle {
   radius: number
-  offset: number
+  offset: number // from the outline of the node to the center of the loop
   angle: number
   isClockwise: boolean
 }

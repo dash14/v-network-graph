@@ -438,12 +438,12 @@ describe("calculatePathPoints", () => {
   )
 
   it.each([
-    ["mostly outside the node, on the large arc", 12, 10, true, "1 1"],
-    ["mostly outside the node, counterclockwise", 12, 10, false, "1 0"],
-    ["mostly inside the node, on the small arc", 12, -4, true, "0 1"],
-    ["mostly inside the node, counterclockwise", 12, -4, false, "0 0"],
-    ["apart from the node", 12, 30, true, "1 1"],
-    ["apart from the node, counterclockwise", 12, 30, false, "1 0"],
+    ["mostly outside the node, on the large arc", 12, 6, true, "1 1"],
+    ["mostly outside the node, counterclockwise", 12, 6, false, "1 0"],
+    ["mostly inside the node, on the small arc", 12, -8, true, "0 1"],
+    ["mostly inside the node, counterclockwise", 12, -8, false, "0 0"],
+    ["apart from the node", 12, 26, true, "1 1"],
+    ["apart from the node, counterclockwise", 12, 26, false, "1 0"],
   ])("should draw a self-loop %s", (_, radius, offset, isClockwise, flags) => {
     const nodes = { n1: { x: 0, y: -100 }, n2: { x: 0, y: 0 }, n3: { x: 0, y: 100 } }
     const selfLoop = { radius, offset, angle: 270, isClockwise }
@@ -463,7 +463,7 @@ describe("calculatePathPoints", () => {
     "should draw a self-loop apart from the node at the end of a path (clockwise: %s)",
     (isClockwise, flags) => {
       const nodes = { n1: { x: 0, y: -100 }, n2: { x: 0, y: 0 } }
-      const selfLoop = { radius: 12, offset: 30, angle: 270, isClockwise }
+      const selfLoop = { radius: 12, offset: 26, angle: 270, isClockwise }
       const points = pointsOf(nodes, [
         ["E1", "n1", "n2"],
         ["L", "n2", "n2", { selfLoop }],
@@ -475,7 +475,7 @@ describe("calculatePathPoints", () => {
   describe("a self-loop at an end of the path", () => {
     // The loop circle (center (-22, 0), radius 12) crosses the node circle (radius 16) at x = -149 / 11.
     const nodes = { n1: { x: 0, y: 0 }, n2: { x: 100, y: 0 } }
-    const selfLoop = { radius: 12, offset: 10, angle: 270, isClockwise: true }
+    const selfLoop = { radius: 12, offset: 6, angle: 270, isClockwise: true }
     const center = { x: -22, y: 0 }
     const crossY = Math.sqrt(16 ** 2 - (149 / 11) ** 2)
     const exit = { x: -149 / 11, y: crossY }
@@ -542,7 +542,7 @@ describe("calculatePathPoints", () => {
     it("should take the margin along a loop apart from the node", () => {
       // The loop circle (center (-42, 0)) does not reach the node, so its ends lie 1 degree on
       // either side of (-30, 0).
-      const apart = { ...selfLoop, offset: 30 }
+      const apart = { ...selfLoop, offset: 26 }
       const edges: EdgeSpec[] = [
         ["L", "n1", "n1", { selfLoop: apart }],
         ["E1", "n1", "n2"],

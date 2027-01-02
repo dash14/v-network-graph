@@ -336,7 +336,7 @@ describe("calculateEdgeGeometry", () => {
 
   describe("self-loop edge", () => {
     const node = { x: 0, y: 0 }
-    const selfLoop = { radius: 12, offset: 10, angle: 270, isClockwise: true }
+    const selfLoop = { radius: 12, offset: 6, angle: 270, isClockwise: true }
     const loopEdge = { source: "node1", target: "node1" }
     const loopInput = (overrides: Partial<EdgeGeometryInput> = {}) =>
       input({
@@ -353,7 +353,7 @@ describe("calculateEdgeGeometry", () => {
       expect(g.origin).toEqual({ p1: node, p2: node })
       expect(g.curve).toBeUndefined()
       expect(g.loop!.radius).toEqual([12, 12])
-      // angle 270 points left, at offset 10 plus the radius
+      // angle 270 points left, at offset 6 from the outline at -16
       expect(g.loop!.center.x).toBeCloseTo(-22)
       expect(g.loop!.center.y).toBeCloseTo(0)
       expect(distance(g.position.p1, g.loop!.center)).toBeCloseTo(12)
@@ -431,6 +431,8 @@ describe("calculateEdgeGeometry", () => {
       const g = calculateEdgeGeometry(loopInput({ layoutPoint }))
 
       expect(g.loop!.radius).toEqual([14, 14])
+      // Moved away as much, it reaches the same point at the node as the first loop.
+      expect(g.loop!.center.x).toBeCloseTo(-24)
     })
 
     it.each([true, false])(
@@ -549,8 +551,8 @@ describe("calculateEdgeGeometry", () => {
         const { p1, p2 } = longLoopAt(offset, 30).position
         return [p1.x, p1.y, p2.x, p2.y]
       }
-      const touching = ends(16)
-      ends(15.999).forEach((v, i) => expect(touching[i]).toBeCloseTo(v, 2))
+      const touching = ends(12)
+      ends(11.999).forEach((v, i) => expect(touching[i]).toBeCloseTo(v, 2))
     })
 
     it("should scale the loop", () => {
@@ -582,10 +584,12 @@ describe("calculateEdgeGeometry", () => {
     describe("on a rectangle node", () => {
       // Wider than the loop, which goes out of its left side.
       const rect = { type: "rect", width: 60, height: 20, borderRadius: 0, strokeWidth: 0 }
+      const sideLoop = { ...selfLoop, offset: 8 }
       const rectInput = (overrides: Partial<EdgeGeometryInput> = {}) =>
         loopInput({
           sourceShape: rect as ShapeStyle,
           targetShape: rect as ShapeStyle,
+          selfLoop: sideLoop,
           ...overrides,
         })
       const lineOf = (width: number, margin: number) => {
@@ -595,6 +599,26 @@ describe("calculateEdgeGeometry", () => {
       const outside = (shape: typeof rect, p: Position) =>
         distanceOutside(outlineOf(shape as AnyShapeStyle, node, 1), p)
 
+      it.each([0, 10, 80, 90, 225, 270])(
+        "should put the center of the loop at the offset from the outline at the angle %s",
+        angle => {
+          const wide = { ...rect, width: 200, strokeWidth: 4 }
+          const centerOf = (pointInGroup: number) =>
+            calculateEdgeGeometry(
+              rectInput({
+                sourceShape: wide as ShapeStyle,
+                layoutPoint: { edge: loopEdge, pointInGroup, groupWidth: 8 },
+                selfLoop: { ...selfLoop, angle },
+              })
+            ).loop!.center
+
+          expect(outside(wide, centerOf(0))).toBeCloseTo(6)
+          // Wider by 4 and as much farther, the second loop shares the point nearest the node.
+          expect(outside(wide, centerOf(8))).toBeCloseTo(10)
+          expect(distance(centerOf(8), centerOf(0))).toBeCloseTo(4)
+        }
+      )
+
       it("should start the arc at the outline of the node with a marker", () => {
         // Markers of no size, which only make the edge start at the outline.
         const g = calculateEdgeGeometry(rectInput({ line: lineOf(5, -5) }))
@@ -602,7 +626,7 @@ describe("calculateEdgeGeometry", () => {
 
         expect(p1.x).toBeCloseTo(-30)
         expect(p2.x).toBeCloseTo(-30)
-        // The loop around x -22 with the radius 12 crosses x -30 at 8 from x -22.
+        // The loop around x -38 with the radius 12 crosses x -30 at 8 from x -38.
         expect(p1.y).toBeCloseTo(Math.sqrt(12 ** 2 - 8 ** 2))
         expect(p2.y).toBeCloseTo(-Math.sqrt(12 ** 2 - 8 ** 2))
       })
@@ -611,7 +635,7 @@ describe("calculateEdgeGeometry", () => {
         "should put the tip of a marker on the outline of the node, clockwise %s",
         isClockwise => {
           const g = calculateEdgeGeometry(
-            rectInput({ selfLoop: { ...selfLoop, isClockwise }, line: lineOf(5, 0) })
+            rectInput({ selfLoop: { ...sideLoop, isClockwise }, line: lineOf(5, 0) })
           )
           for (const end of ["p1", "p2"] as const) {
             const marker = markerAt(g, end, 5)
@@ -633,7 +657,7 @@ describe("calculateEdgeGeometry", () => {
 
       it("should put markers into a side the loop only touches, not along it", () => {
         // Upward, touching the top side at 0, -10.
-        const touching = { ...selfLoop, angle: 0, offset: 10 }
+        const touching = { ...selfLoop, angle: 0, offset: 12 }
         const g = calculateEdgeGeometry(rectInput({ selfLoop: touching, line: lineOf(8, 0) }))
         for (const end of ["p1", "p2"] as const) {
           const tip = markerAt(g, end, 8)(1)
@@ -646,7 +670,7 @@ describe("calculateEdgeGeometry", () => {
 
       it("should draw a loop inside the node as one clear of it, even with a marker", () => {
         // To the right, reaching x 24 inside the node.
-        const inside = { ...selfLoop, angle: 90, offset: 0 }
+        const inside = { ...selfLoop, angle: 90, offset: -18 }
         const g = calculateEdgeGeometry(rectInput({ selfLoop: inside, line: lineOf(5, 0) }))
         const plain = calculateEdgeGeometry(rectInput({ selfLoop: inside }))
 
@@ -654,7 +678,7 @@ describe("calculateEdgeGeometry", () => {
       })
 
       it("should draw a loop around the center of the node as one clear of it", () => {
-        const around = { ...selfLoop, radius: 20, offset: -20 }
+        const around = { ...selfLoop, radius: 20, offset: -30 }
         const g = calculateEdgeGeometry(rectInput({ selfLoop: around, line: lineOf(5, 0) }))
         const plain = calculateEdgeGeometry(rectInput({ selfLoop: around }))
 
@@ -699,6 +723,23 @@ describe("calculateEdgeGeometry", () => {
           expect((tip.x / 30) ** 2 + (tip.y / 10) ** 2).toBeCloseTo(1)
         }
       })
+
+      it.each([0, 15, 45, 100, 200, 270, 330])(
+        "should put the tips of markers on an elliptical outline the loop only touches at the angle %s",
+        angle => {
+          const rounded = { ...rect, borderRadius: 40 }
+          const g = calculateEdgeGeometry(
+            rectInput({
+              sourceShape: rounded as ShapeStyle,
+              selfLoop: { ...selfLoop, angle, offset: 12 },
+              line: lineOf(5, 0),
+            })
+          )
+          for (const end of ["p1", "p2"] as const) {
+            expect(outside(rounded, markerAt(g, end, 5)(1))).toBeCloseTo(0)
+          }
+        }
+      )
 
       it("should draw a loop on a square rounded to a circle as on the circle", () => {
         const square = { ...rect, width: 32, height: 32, borderRadius: 16 }

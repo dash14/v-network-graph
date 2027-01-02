@@ -8,6 +8,7 @@ import {
   NodeOutline,
   outlineOf,
   outwardNormal,
+  pointOutside,
   reachOf,
 } from "./outline"
 
@@ -187,6 +188,71 @@ describe("crossingsOfCircle", () => {
   })
 })
 
+describe("beyond a sharp corner", () => {
+  const outline = outlineOf(rect(60, 20, 0), origin, 1)
+
+  it("should measure the distance to the corner", () => {
+    expect(distanceOutside(outline, { x: 33, y: -14 })).toBeCloseTo(5)
+  })
+
+  it("should point away from the corner", () => {
+    const n = outwardNormal(outline, { x: 33, y: -14 })
+    expect(n.x).toBeCloseTo(0.6)
+    expect(n.y).toBeCloseTo(-0.8)
+  })
+})
+
+describe("pointOutside", () => {
+  const at = (degree: number) => {
+    const rad = (degree * Math.PI) / 180
+    return { x: Math.cos(rad), y: Math.sin(rad) }
+  }
+  const angles = [...Array(24)].map((_, i) => i * 15)
+
+  it.each([
+    ["sharp", rect(200, 20, 0)],
+    ["rounded", rect(60, 30, 8)],
+    ["round", { type: "circle", radius: 16, strokeWidth: 0 } as AnyShapeStyle],
+  ])("should give a point at the distance from a %s outline in any direction", (_, shape) => {
+    const outline = outlineOf(shape, origin, 1)
+    for (const u of angles.map(at)) {
+      for (const distance of [0, 6, 50]) {
+        const { point, normal } = pointOutside(outline, u, distance)
+        expect(distanceOutside(outline, point)).toBeCloseTo(distance, 9)
+        expect(point.cross(Vector2D.fromObject(u))).toBeCloseTo(0)
+        // Farther by as much along the normal.
+        const farther = normal.multiplyScalar(5).add(point)
+        expect(distanceOutside(outline, farther)).toBeCloseTo(distance + 5)
+      }
+    }
+  })
+
+  it("should give a point at the distance from an elliptical corner", () => {
+    // The whole node is an ellipse with the radii 40 and 10.
+    const outline = outlineOf(rect(80, 20, 40), origin, 1)
+    for (const u of angles.map(at)) {
+      const { point } = pointOutside(outline, u, 6)
+      const nearest = Math.min(
+        ...[...Array(7200)].map((_, i) => {
+          const t = (i * Math.PI) / 3600
+          return Math.hypot(40 * Math.cos(t) - point.x, 10 * Math.sin(t) - point.y)
+        })
+      )
+      expect(nearest).toBeCloseTo(6, 3)
+    }
+  })
+
+  it("should move the point back from the outline along the direction with a negative distance", () => {
+    const outline = outlineOf(rect(200, 20, 0), origin, 1)
+    const u = at(30)
+    const along = (distance: number) =>
+      pointOutside(outline, u, distance).point.dot(Vector2D.fromObject(u))
+    expect(along(0)).toBeCloseTo(20)
+    expect(along(-6)).toBeCloseTo(14)
+    expect(along(-26)).toBeCloseTo(-6)
+  })
+})
+
 describe("an outline with elliptical corners", () => {
   // The corner on the bottom right is an ellipse around 14, 0 with the radii 16 and 10.
   const outline = outlineOf(rect(60, 20, 16), origin, 1)
@@ -234,6 +300,6 @@ describe("an outline with elliptical corners", () => {
   it("should find the crossing at the start of a step along a corner", () => {
     // It crosses the corner at its right end, where the search along it starts.
     const crossings = sorted(crossingsOfCircle(outline, new Vector2D(36, 0), 6))
-    expect(crossings).toContainEqual([30, 0])
+    expect(crossings).toContainEqual([30, expect.closeTo(0)])
   })
 })
